@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="bn"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>হিসাব খাতা</title>
+<meta name="claude:search" content="A Bengali expense tracker styled like a red ledger book. Add money received and spent, see daily and monthly totals, category breakdown, budget and backup. Also known as a student budget or hisab khata app.">
+<link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#f4f7f2;--card:#fff;--ink:#17233b;--mut:#5a667a;--line:#c7d6e6;--red:#a4161a;--on:#fff;--green:#18704a;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#121826;--card:#1b2335;--ink:#eaf0fa;--mut:#9eabc2;--line:#34425c;--red:#e5676a;--on:#1a0b0c;--green:#62c99a}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#121826;--card:#1b2335;--ink:#eaf0fa;--mut:#9eabc2;--line:#34425c;--red:#e5676a;--on:#1a0b0c;--green:#62c99a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 'Hind Siliguri',sans-serif}
+main{max-width:30rem;margin:auto;padding:12px}
+header{background:var(--red);color:var(--on);border-radius:4px 16px 16px 4px;border-left:10px double var(--on);padding:14px 16px}
+header b{font-size:2.3rem;display:block;line-height:1.2}
+h2{font-size:1.1rem;margin:22px 0 6px}
+input,select,button,textarea{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:9px;width:100%;min-width:0}
+button{cursor:pointer;font-weight:600}.on{background:var(--red);color:var(--on);border-color:var(--red)}
+.g{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+ul{list-style:none;margin:0;padding:0}li{display:flex;gap:8px;align-items:center;border-bottom:1px solid var(--line);padding:8px 0}
+li span{flex:1;overflow-wrap:anywhere}small{color:var(--mut)}li button{width:auto;padding:2px 9px}
+.in{color:var(--green)}.out{color:var(--red)}
+.bar{height:8px;background:var(--red);border-radius:4px;margin-bottom:8px}
+</style></head><body><main>
+<header>হাতে আছে<b id="bal"></b><span id="today"></span></header>
+<div class="g"><button id="tOut" class="on">খরচ</button><button id="tIn">টাকা পেলাম</button></div>
+<div class="g"><input id="amt" type="number" inputmode="decimal" min="0" placeholder="কত টাকা?" aria-label="টাকার পরিমাণ"><input id="date" type="date" aria-label="তারিখ"></div>
+<div class="g"><select id="cat" aria-label="খাত"></select><input id="note" placeholder="নোট (ঐচ্ছিক)"></div>
+<div class="g" style="grid-template-columns:1fr"><button id="add" class="on">যোগ করুন</button></div>
+<small id="msg" role="status"></small>
+
+<h2>মাসের হিসাব</h2>
+<input id="month" type="month" aria-label="মাস">
+<p id="sum"></p>
+<input id="budget" type="number" inputmode="numeric" placeholder="মাসিক বাজেট (টাকা)" aria-label="মাসিক বাজেট">
+<p id="left"></p>
+<div id="cats"></div>
+<h2>দিন অনুযায়ী</h2>
+<div id="days"></div>
+
+<h2>আগের হিসাব আনুন</h2>
+<textarea id="bk" rows="3" aria-label="ব্যাকআপ" placeholder="পুরনো app এর ব্যাকআপ লেখা এখানে পেস্ট করুন"></textarea>
+<div class="g" style="grid-template-columns:1fr"><button id="imp">Sheet এ তুলুন</button></div>
+</main><script>
+const $=i=>document.getElementById(i),K='hisab-v1';
+const OUT=['খাবার','যাতায়াত','পড়াশোনা','মোবাইল/নেট','ভাড়া','বিনোদন','অন্যান্য'],IN=['বাসা থেকে','টিউশন','বৃত্তি','ধার','অন্যান্য'];
+let d={list:[],budget:0},type='out',armed=null;
+const valid=x=>x&&Array.isArray(x.list)&&x.list.every(e=>e&&/^\d{4}-\d\d-\d\d$/.test(e.date)&&e.amt>0&&(e.type==='in'||e.type==='out'));
+let busy=false;
+function call(fn,arg,done){if(busy)return;busy=true;$('add').disabled=true;$('msg').textContent='Sheet এর সাথে যোগাযোগ হচ্ছে…';
+ google.script.run.withSuccessHandler(x=>{busy=false;$('add').disabled=false;d=x;$('budget').value=d.budget||'';$('msg').textContent='';if(done)done();render()})
+ .withFailureHandler(e=>{busy=false;$('add').disabled=false;$('msg').textContent='হয়নি: '+e.message+' (পেজ রিফ্রেশ করে দেখুন)'})[fn](arg)}
+const tk=n=>'৳'+n.toLocaleString('bn-BD',{maximumFractionDigits:2});
+const el=(t,txt,c)=>{const e=document.createElement(t);e.textContent=txt||'';if(c)e.className=c;return e};
+const total=(a,t)=>a.filter(e=>e.type===t).reduce((s,e)=>s+Number(e.amt),0);
+const now=new Date(),today=new Date(now-now.getTimezoneOffset()*6e4).toISOString().slice(0,10);
+function setType(t){type=t;$('tOut').className=t==='out'?'on':'';$('tIn').className=t==='in'?'on':'';$('cat').replaceChildren(...(t==='out'?OUT:IN).map(c=>el('option',c)))}
+function render(){
+ $('bal').textContent=tk(total(d.list,'in')-total(d.list,'out'));
+ $('today').textContent='আজকের খরচ: '+tk(total(d.list.filter(e=>e.date===today),'out'));
+ const m=d.list.filter(e=>e.date.startsWith($('month').value)),spent=total(m,'out');
+ $('sum').textContent='পেয়েছি '+tk(total(m,'in'))+', খরচ '+tk(spent);
+ const b=d.budget;$('left').textContent=b?(spent>b?'বাজেটের চেয়ে '+tk(spent-b)+' বেশি খরচ হয়েছে':'বাজেটে বাকি '+tk(b-spent)):'';
+ $('left').className=spent>b?'out':'in';
+ const by={};m.filter(e=>e.type==='out').forEach(e=>by[e.cat]=(by[e.cat]||0)+Number(e.amt));
+ $('cats').replaceChildren(...Object.entries(by).sort((a,b)=>b[1]-a[1]).flatMap(([c,v])=>{const bar=el('div','','bar');bar.style.width=v/spent*100+'%';return[el('div',c+': '+tk(v)),bar]}));
+ const dates=[...new Set(m.map(e=>e.date))].sort().reverse();
+ $('days').replaceChildren(...dates.map(day=>{const a=m.filter(e=>e.date===day),box=el('div'),ul=el('ul');
+  box.append(el('h2',new Date(day+'T00:00').toLocaleDateString('bn-BD',{day:'numeric',month:'long'})+', খরচ '+tk(total(a,'out'))),ul);
+  a.forEach(e=>{const li=el('li'),s=el('span',e.cat);if(e.note)s.append(el('small',' '+e.note));
+   const x=el('button',armed===e.id?'মুছবেন?':'✕');x.setAttribute('aria-label','মুছুন');
+   x.onclick=()=>{if(armed===e.id){call('deleteEntry',e.id)}else{armed=e.id;render()}};
+   li.append(s,el('b',(e.type==='in'?'+':'−')+tk(Number(e.amt)),e.type),x);ul.append(li)});
+  return box}));
+ if(!dates.length)$('days').append(el('small','এই মাসে এখনো কিছু নেই। উপরে প্রথম হিসাবটি যোগ করুন।'));
+}
+$('tOut').onclick=()=>setType('out');$('tIn').onclick=()=>setType('in');
+$('add').onclick=()=>{const amt=Number($('amt').value),date=$('date').value;
+ if(!(amt>0)||!date){$('msg').textContent='টাকার পরিমাণ ও তারিখ দিন।';return}
+ call('addEntry',{id:Date.now(),type,amt,date,cat:$('cat').value,note:$('note').value.trim()},()=>{$('amt').value=$('note').value='';$('month').value=date.slice(0,7);$('msg').textContent='Sheet এ সেভ হয়েছে।'})};
+$('month').onchange=render;
+$('budget').onchange=()=>{call('setBudget',Number($('budget').value)||0)};
+$('imp').onclick=()=>{let x;try{x=JSON.parse($('bk').value);if(!valid(x))throw 0}catch(e){$('msg').textContent=$('bk').value='লেখাটি ঠিক নেই। পুরোটা আবার পেস্ট করুন।';return}
+ call('importData',x,()=>{$('bk').value='Sheet এ তোলা হয়েছে।'})};
+$('date').value=today;$('month').value=today.slice(0,7);$('budget').value=d.budget||'';setType('out');render();call('getData');
+</script></body></html>
